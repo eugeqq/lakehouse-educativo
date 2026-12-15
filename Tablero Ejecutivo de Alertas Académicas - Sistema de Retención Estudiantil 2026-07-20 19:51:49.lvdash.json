@@ -93,53 +93,45 @@
       "name": "alumnos_priorizados",
       "displayName": "alumnos_alta_prioridad",
       "queryLines": [
+        "WITH base AS (\n",
+        "  SELECT\n",
+        "    nombre,\n",
+        "    carrera,\n",
+        "    promedio_nota,\n",
+        "    pct_asistencia,\n",
+        "    riesgo,\n",
+        "    CASE\n",
+        "      WHEN promedio_nota < 4 AND pct_asistencia < 50 THEN 3\n",
+        "      WHEN promedio_nota < 5 OR pct_asistencia < 50 THEN 2\n",
+        "      WHEN promedio_nota IS NULL OR riesgo = 'SIN NOTA' THEN 1   -- sin notas: MEDIO\n",
+        "      ELSE 0\n",
+        "    END AS nivel_severidad\n",
+        "  FROM main.edu_lakehouse.gold_riesgo_alumnos\n",
+        "  WHERE riesgo IN ('EN RIESGO', 'SIN NOTA')\n",
+        ")\n",
         "SELECT\n",
         "  nombre,\n",
         "  carrera,\n",
         "  promedio_nota,\n",
+        "  COALESCE(format_number(promedio_nota, 2), 'Sin notas') AS promedio_texto,\n",
         "  pct_asistencia,\n",
         "  riesgo,\n",
         "  CASE\n",
-        "    WHEN pct_asistencia < 60 AND promedio_nota < 4 THEN 'Caso Urgente: Promedio bajo y ausencia total'\n",
+        "    WHEN promedio_nota IS NULL THEN 'Sin notas válidas: revisar evaluaciones pendientes'\n",
+        "    WHEN pct_asistencia < 60 AND promedio_nota < 4 THEN 'Caso Urgente: Promedio bajo y asistencia crítica'\n",
         "    WHEN pct_asistencia < 60 THEN 'Asistencia por debajo del umbral mínimo'\n",
         "    WHEN promedio_nota < 4 THEN 'Promedio por debajo del umbral mínimo'\n",
         "    ELSE 'Regularizado'\n",
-        "  END as accion_pedagogica,\n",
-        "  CASE\n",
-        "    WHEN\n",
-        "      promedio_nota < 4\n",
-        "      AND pct_asistencia < 50\n",
-        "    THEN\n",
-        "      3\n",
-        "    WHEN\n",
-        "      promedio_nota < 5\n",
-        "      OR pct_asistencia < 50\n",
-        "    THEN\n",
-        "      2\n",
-        "    WHEN riesgo = 'SIN NOTA' THEN 1\n",
-        "    ELSE 0\n",
-        "  END as nivel_severidad,\n",
-        "  CASE\n",
-        "    WHEN\n",
-        "      promedio_nota < 4\n",
-        "      AND pct_asistencia < 50\n",
-        "    THEN\n",
-        "      '🔴🔴🔴 URGENTE'\n",
-        "    WHEN\n",
-        "      promedio_nota < 5\n",
-        "      OR pct_asistencia < 50\n",
-        "    THEN\n",
-        "      '🔴🔴 ALTO'\n",
-        "    WHEN riesgo = 'SIN NOTA' THEN '🟡 MEDIO'\n",
+        "  END AS accion_pedagogica,\n",
+        "  nivel_severidad,\n",
+        "  CASE nivel_severidad\n",
+        "    WHEN 3 THEN '🔴🔴🔴 URGENTE'\n",
+        "    WHEN 2 THEN '🔴🔴 ALTO'\n",
+        "    WHEN 1 THEN '🟡 MEDIO'\n",
         "    ELSE '🟢 BAJO'\n",
-        "  END as prioridad\n",
-        "FROM\n",
-        "  main.edu_lakehouse.gold_riesgo_alumnos\n",
-        "WHERE\n",
-        "  riesgo IN ('EN RIESGO', 'SIN NOTA')\n",
-        "ORDER BY\n",
-        "  nivel_severidad DESC,\n",
-        "  promedio_nota ASC"
+        "  END AS prioridad\n",
+        "FROM base\n",
+        "ORDER BY nivel_severidad DESC, promedio_nota ASC NULLS FIRST, pct_asistencia ASC;"
       ]
     },
     {
@@ -170,6 +162,17 @@
         "  carrera\n",
         "ORDER BY\n",
         "  pct_riesgo DESC"
+      ]
+    },
+    {
+      "name": "037385e1",
+      "displayName": "score_calidad",
+      "queryLines": [
+        "SELECT\n",
+        "  ROUND(100 * SUM(CASE estado WHEN 'OPTIMO' THEN 1 WHEN 'ALERTA' THEN 0.5 ELSE 0 END) / COUNT(*), 1) AS score_calidad,\n",
+        "  SUM(CASE WHEN estado = 'CRITICO' THEN 1 ELSE 0 END) AS dimensiones_criticas,\n",
+        "  COUNT(*) AS total_dimensiones\n",
+        "FROM main.edu_lakehouse.gold_kpis_calidad;"
       ]
     }
   ],
@@ -451,12 +454,12 @@
                       "expression": "`carrera`"
                     },
                     {
-                      "name": "promedio_nota",
-                      "expression": "`promedio_nota`"
-                    },
-                    {
                       "name": "pct_asistencia",
                       "expression": "`pct_asistencia`"
+                    },
+                    {
+                      "name": "promedio_texto",
+                      "expression": "`promedio_texto`"
                     },
                     {
                       "name": "accion_pedagogica",
@@ -468,12 +471,19 @@
               }
             ],
             "spec": {
-              "version": 2,
               "frame": {
-                "title": "Alumnos Críticos Ordenados por Severidad",
                 "showTitle": true,
-                "description": "🔴🔴🔴 URGENTE | 🔴🔴 ALTO | 🟡 MEDIO - Contactar en orden de prioridad"
+                "showDescription": false,
+                "title": {
+                  "value": "Alumnos Críticos Ordenados por Severidad",
+                  "fields": []
+                },
+                "description": {
+                  "value": "🔴🔴🔴 URGENTE | 🔴🔴 ALTO | 🟡 MEDIO - Contactar en orden de prioridad",
+                  "fields": []
+                }
               },
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
@@ -487,10 +497,13 @@
                     "fieldName": "carrera"
                   },
                   {
-                    "fieldName": "promedio_nota"
+                    "fieldName": "pct_asistencia",
+                    "contentAlignment": "center"
                   },
                   {
-                    "fieldName": "pct_asistencia"
+                    "fieldName": "promedio_texto",
+                    "contentAlignment": "center",
+                    "displayName": "promedio_nota"
                   },
                   {
                     "fieldName": "accion_pedagogica"
@@ -548,13 +561,19 @@
               }
             ],
             "spec": {
-              "version": 3,
               "frame": {
-                "title": "Distribución de Carreras",
                 "showTitle": true,
-                "description": "Concentración de alumnos en riesgo por carrera - Priorizar intervenciones",
-                "headerAlignment": "left"
+                "headerAlignment": "left",
+                "title": {
+                  "value": "Distribución de Carreras",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Concentración de alumnos en riesgo por carrera - Priorizar intervenciones",
+                  "fields": []
+                }
               },
+              "version": 3,
               "widgetType": "pie",
               "encodings": {
                 "angle": {
@@ -566,7 +585,30 @@
                 "color": {
                   "fieldName": "carrera",
                   "scale": {
-                    "type": "categorical"
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Sistemas",
+                        "color": {
+                          "themeColorType": "visualizationColors",
+                          "position": 5
+                        }
+                      },
+                      {
+                        "value": "Ingeniería Industrial",
+                        "color": {
+                          "themeColorType": "visualizationColors",
+                          "position": 4
+                        }
+                      },
+                      {
+                        "value": "Administración",
+                        "color": {
+                          "themeColorType": "visualizationColors",
+                          "position": 6
+                        }
+                      }
+                    ]
                   }
                 },
                 "label": {
@@ -608,12 +650,18 @@
               }
             ],
             "spec": {
-              "version": 3,
               "frame": {
-                "title": "Rendimiento por Materia",
                 "showTitle": true,
-                "description": "Línea verde: Meta 7.0 | Línea roja: Umbral mínimo 6.0 | Todas las materias superan el umbral"
+                "title": {
+                  "value": "Rendimiento por Materia",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Línea verde: Meta 7.0 | Línea roja: Umbral mínimo 6.0 | Todas las materias superan el umbral",
+                  "fields": []
+                }
               },
+              "version": 3,
               "widgetType": "bar",
               "encodings": {
                 "x": {
@@ -647,12 +695,19 @@
         {
           "widget": {
             "name": "header_confiabilidad",
-            "multilineTextboxSpec": {
-              "lines": [
-                "## ⚠️ CONFIABILIDAD DE DATOS - Estado de Calidad del Dashboard\n",
-                "\n",
-                "**Score actual: 16.7/100 (CRÍTICO)** | 7 de 9 dimensiones de calidad en estado crítico | Considerar estos datos para decisión pero validar casos críticos manualmente"
-              ]
+            "spec": {
+              "widgetType": "text",
+              "version": 1,
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "## ⚠️ CONFIABILIDAD DE DATOS - Estado de Calidad del Dashboard\n",
+                    "\n",
+                    "Considerar estos datos para decisión pero validar casos críticos manualmente"
+                  ],
+                  "fields": []
+                }
+              }
             }
           },
           "position": {
@@ -762,6 +817,56 @@
             "y": 23,
             "width": 8,
             "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "b935974f",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "037385e1",
+                  "fields": [
+                    {
+                      "name": "sum(score_calidad)",
+                      "expression": "SUM(`score_calidad`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "Score de calidad de datos",
+                  "fields": []
+                },
+                "description": {
+                  "value": "De 9 dimensiones totales evaluadas",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(score_calidad)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 27,
+            "width": 4,
+            "height": 4
           }
         }
       ],
